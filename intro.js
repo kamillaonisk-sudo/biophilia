@@ -24,6 +24,8 @@
   const FLASH = 2.6;                     // длительность вспышки
   const THREADS_AT = 4.2;                // когда начинают проявляться созвездия
   const DONE_AT = 8;                     // через сколько секунд после взрыва — intro:done
+  // звук рождения звезды: аккорд (по умолчанию) или прежний взрыв — ?boom=classic
+  const BOOM_STYLE = new URLSearchParams(location.search).get('boom') === 'classic' ? 'classic' : 'bloom';
   const VOLUME = 0.17;                   // общая громкость вступления — вровень с остальным сайтом
   // подписи у крупных звёзд: где-то сейчас кто-то чувствует вот это
   const CITIES = ['reykjavík', 'lisbon', 'tokyo', 'lagos', 'são paulo', 'mumbai', 'tbilisi', 'mexico city',
@@ -211,6 +213,67 @@
       const t = c.currentTime;
       this.stopRiser();
 
+      if (BOOM_STYLE === 'classic') this.boomClassic(t);
+      else this.bloom(t);
+
+      // осколки: россыпь гармоник того же тона, пока они летят
+      const harms = HARMS_LOW.concat(HARMS_HIGH);
+      for (let i = 0; i < 26; i++) {
+        const dt = 0.08 + Math.pow(Math.random(), 1.4) * 5.5;
+        this.tone(pick(harms), rand(-0.9, 0.9), rand(0.025, 0.06), t + dt, rand(2, 4));
+      }
+
+      this.toDrone(2.5);
+    },
+
+    // рождение звезды как аккорд: мягкий низкий вдох, распускающиеся гармоники 55 Гц и звёздная пыль
+    bloom(t) {
+      const c = this.c;
+      // 1. низкий вдох: не удар, а тёплое опускание основного тона
+      const sub = c.createOscillator(); sub.type = 'sine';
+      sub.frequency.setValueAtTime(BASE * 1.5, t);
+      sub.frequency.exponentialRampToValueAtTime(BASE * 0.75, t + 2.5);
+      const sg = c.createGain();
+      sg.gain.setValueAtTime(0, t);
+      sg.gain.linearRampToValueAtTime(0.55, t + 0.06);
+      sg.gain.exponentialRampToValueAtTime(0.001, t + 4);
+      sub.connect(sg); sg.connect(this.master);
+      sub.start(t); sub.stop(t + 4.1);
+
+      // 2. аккорд распускается снизу вверх: каждая гармоника входит чуть позже и звучит долго
+      [2, 3, 4, 5, 6, 8, 10, 12].forEach((h, i) => {
+        const at = t + 0.03 + i * 0.09;
+        const dur = 7 - i * 0.45;
+        [0, 7].forEach((cents) => {                       // две чуть разошедшиеся струны — живое биение
+          const o = c.createOscillator(); o.type = 'sine';
+          o.frequency.value = BASE * h; o.detune.value = cents * (i % 2 ? 1 : -1);
+          const g = c.createGain();
+          g.gain.setValueAtTime(0, at);
+          g.gain.linearRampToValueAtTime(0.07 / (1 + i * 0.25), at + 0.35 + i * 0.05);
+          g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+          let out = g;
+          if (c.createStereoPanner) { const pn = c.createStereoPanner(); pn.pan.value = ((i % 2 ? 1 : -1) * (0.15 + i * 0.08)); g.connect(pn); out = pn; }
+          o.connect(g); out.connect(this.master); out.connect(this.verb);
+          o.start(at); o.stop(at + dur + 0.05);
+        });
+      });
+
+      // 3. звёздная пыль: тихий высокий шорох, который вспыхивает и рассеивается
+      const n = c.createBufferSource();
+      n.buffer = this.noiseBuf(5);
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.8;
+      bp.frequency.setValueAtTime(7000, t);
+      bp.frequency.exponentialRampToValueAtTime(2500, t + 4);
+      const ng = c.createGain();
+      ng.gain.setValueAtTime(0, t);
+      ng.gain.linearRampToValueAtTime(0.06, t + 0.25);
+      ng.gain.exponentialRampToValueAtTime(0.0005, t + 4.5);
+      n.connect(bp); bp.connect(ng); ng.connect(this.verb); ng.connect(this.master);
+      n.start(t); n.stop(t + 5);
+    },
+
+    boomClassic(t) {
+      const c = this.c;
       // удар: падающий низкий синус
       const o = c.createOscillator();
       o.type = 'sine';
@@ -237,14 +300,6 @@
       n.connect(lp); lp.connect(ng); ng.connect(this.master); ng.connect(this.verb);
       n.start(t); n.stop(t + 8);
 
-      // осколки: россыпь гармоник того же тона, пока они летят
-      const harms = HARMS_LOW.concat(HARMS_HIGH);
-      for (let i = 0; i < 26; i++) {
-        const dt = 0.08 + Math.pow(Math.random(), 1.4) * 5.5;
-        this.tone(pick(harms), rand(-0.9, 0.9), rand(0.025, 0.06), t + dt, rand(2, 4));
-      }
-
-      this.toDrone(2.5);
     },
 
     // один «осколок»: гармоника основного тона с мягким затуханием
