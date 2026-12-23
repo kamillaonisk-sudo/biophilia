@@ -115,6 +115,14 @@
     .slider input { width: 140px; accent-color: #f2efe6; }
     .btn--done { border-color: rgba(242, 239, 230, .8); box-shadow: 0 0 16px 1px rgba(242, 239, 230, .18); }
 
+    /* внутри неба: без технической панели, без повтора заголовка и старой легенды */
+    body.is-embed .hud, body.is-embed .tag, body.is-embed .legend { display: none; }
+    /* пример свободного рисования: переключатель mix / paint не нужен */
+    body.is-freedraw [data-mode] { display: none; }
+    /* кнопка paint зовёт к себе, пока в планете нет рисунка */
+    .btn.is-calling { border-color: rgba(242, 239, 230, .9); animation: callPaint 1.6s ease-in-out infinite; }
+    @keyframes callPaint { 50% { box-shadow: 0 0 18px 3px rgba(242, 239, 230, .35); } }
+
     /* планета эмоций: смесь и рисунок, легенда про уроки не нужна */
     body.is-feel .legend { display: none; }
 
@@ -190,7 +198,7 @@
     <span class="gap"></span>
     <button type="button" class="btn is-on" data-mode="mix">mix</button>
     <button type="button" class="btn" data-mode="paint">paint</button>
-    <button type="button" class="btn" data-clear>clear</button>
+    <button type="button" class="btn" data-clear>start again</button>
     <span class="gap"></span>
     <button type="button" class="btn" data-sound aria-pressed="true">sound: on</button>
   </div>

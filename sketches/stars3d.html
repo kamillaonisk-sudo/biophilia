@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>stars in 3d</title>
-  <meta name="claude:search" content="A comparison of seven ways to give the song stars real 3D volume: paper cut-out with thickness, puffy, faceted crystal, a star inside a glass orb, a star of shards that drift apart, a star of glowing particles and a hanging ornament. Each cell rotates in dark space; tapping a cell switches the song.">
+  <meta name="claude:search" content="A comparison of eight ways to give the song stars real 3D volume: paper cut-out with thickness, puffy, faceted crystal, a star inside a glass orb, a star of shards that drift apart, a star of glowing particles, a hanging ornament and a stardust star that scatters and gathers. Each cell rotates in dark space; tapping a cell switches the song.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Major+Mono+Display&family=IBM+Plex+Mono:wght@300;400&display=swap" rel="stylesheet">
@@ -33,7 +33,7 @@
 <body>
   <header class="head">
     <h1>stars in 3d</h1>
-    <p>семь вариантов объёма · двигайте мышью или пальцем · касание ячейки меняет песню</p>
+    <p>восемь вариантов объёма · двигайте мышью или пальцем · касание ячейки меняет песню</p>
   </header>
   <div id="labels"></div>
   <canvas id="c"></canvas>
@@ -51,6 +51,7 @@
         { id: 'shards',    name: 'e · shards',    text: 'из осколков: то рассыпается, то собирается обратно' },
         { id: 'particles', name: 'f · particles', text: 'из светящихся частиц: каждая точка — пиксель коллажа' },
         { id: 'ornament',  name: 'g · ornament',  text: 'игрушка на нити: качается, как маятник' },
+        { id: 'stardust',  name: 'h · stardust',  text: 'звёздная пыль: из частиц, то рассыпается, то собирается' },
       ];
       const canvas = document.getElementById('c');
       const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });

@@ -272,6 +272,58 @@
     return g;
   }
 
-  const BUILD = { paper, puffy, crystal, orb, shards, particles, ornament };
+  // звёздная пыль: звезда из светящихся частиц-пикселей коллажа; время от времени рассыпается и собирается.
+  // Вся анимация — на видеокарте (шейдер), чтобы десяток таких звёзд не тормозил и на телефоне.
+  // mesh.userData.u — ручки: time, scatter (0 — собрана, 1 — рассыпана), size (px), alpha.
+  function stardust(data, opts = {}) {
+    const pts = data.sample(opts.count || 3200), n = pts.length;
+    const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), dir = new Float32Array(n * 3), seed = new Float32Array(n);
+    pts.forEach((p, i) => {
+      pos.set([p.x, p.y, (Math.random() * 2 - 1) * 0.1], i * 3);
+      // тёмные места коллажа чуть подсвечены, чтобы силуэт звезды читался
+      col.set([0.12 + p.r * 0.88, 0.12 + p.g * 0.88, 0.12 + p.b * 0.88], i * 3);
+      const len = Math.hypot(p.x, p.y) || 1, sp = 0.5 + Math.random();
+      dir.set([(p.x / len) * sp + (Math.random() - 0.5) * 0.6, (p.y / len) * sp + (Math.random() - 0.5) * 0.6, (Math.random() * 2 - 1) * 0.9], i * 3);
+      seed[i] = Math.random() * 100;
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('aDir', new THREE.BufferAttribute(dir, 3));
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+    const u = { uTime: { value: 0 }, uScatter: { value: 0 }, uSize: { value: opts.size || 2.4 }, uAlpha: { value: 1 } };
+    const mat = new THREE.ShaderMaterial({
+      uniforms: u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 color; attribute vec3 aDir; attribute float aSeed;
+        uniform float uTime, uScatter, uSize; varying vec3 vColor; varying float vFade;
+        void main() {
+          float k = uScatter * (0.55 + 0.45 * sin(aSeed * 7.1));
+          vec3 p = position + aDir * k * 0.9;
+          p.z += sin(uTime * 1.3 + aSeed) * 0.04;                    // частицы дышат
+          vColor = color;
+          vFade = 1.0 - 0.6 * uScatter;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_PointSize = uSize * (0.6 + 0.8 * fract(aSeed * 13.7)) * (1.0 + 0.3 * sin(uTime * 2.0 + aSeed));
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        uniform float uAlpha; varying vec3 vColor; varying float vFade;
+        void main() {
+          float d = length(gl_PointCoord - 0.5);
+          if (d > 0.5) discard;
+          float a = smoothstep(0.5, 0.05, d);
+          gl_FragColor = vec4(vColor * a, a * uAlpha * vFade);
+        }`,
+    });
+    const mesh = new THREE.Points(geo, mat);
+    mesh.userData.u = u;
+    const ph = Math.random() * 6;
+    // для страницы-сравнения: сама рассыпается и собирается
+    mesh.userData.animate = (t) => { u.uTime.value = t; u.uScatter.value = Math.pow(Math.max(0, Math.sin(t * 0.55 + ph)), 4); };
+    return mesh;
+  }
+
+  const BUILD = { paper, puffy, crystal, orb, shards, particles, ornament, stardust };
   window.SongStars3D = { load, mesh: (data, style) => BUILD[style](data), STYLES: Object.keys(BUILD) };
 })();

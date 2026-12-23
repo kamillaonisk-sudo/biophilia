@@ -78,6 +78,7 @@
   const room = $('[data-room]'), frame = $('[data-frame]');
   const hint = $('[data-hint]');
   const sendBtn = $('[data-send]');
+  const TAP = matchMedia('(pointer: coarse)').matches ? 'tap' : 'click';   // на телефоне — «tap»
   const outStatus = $('[data-outside-status]');
 
   // ---------- утилиты ----------
@@ -127,7 +128,9 @@
     const top = order[0];
     const name = order.length === 1 || top.share >= 0.75
       ? STATES[top.k].id
-      : BLENDS[[STATES[top.k].id, STATES[order[1].k].id].sort().join('+')];
+      : order[2] && order[2].share >= 0.25                      // три чувства поровну — аккорд
+        ? `a chord of ${STATES[top.k].id}, ${STATES[order[1].k].id}, ${STATES[order[2].k].id}`
+        : BLENDS[[STATES[top.k].id, STATES[order[1].k].id].sort().join('+')];
     return { W, ws, color: STATES[top.k].color, name };
   }
   const blendNow = () => blendOf(state.blend);
@@ -247,6 +250,38 @@
     g.fillRect(0, 0, c.width, c.height);
     return (sg.back = c);
   }
+  // ---- объёмные звёзды песен: звёздная пыль на отдельном WebGL-слое под небом ----
+  // нет WebGL или three.js — остаются плоские вырезки на холсте
+  const gl = (() => {
+    if (!window.THREE || !window.SongStars3D) return null;
+    try {
+      const glCanvas = document.getElementById('stars3d');
+      const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, alpha: true });
+      renderer.setClearColor(0x000000, 0);
+      const scene = new THREE.Scene();
+      const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -2000, 2000);
+      camera.position.z = 1000;
+      const coarse = matchMedia('(pointer: coarse)').matches;
+      songs.forEach((sg) => {
+        SongStars3D.load(sg.img.src).then((data) => {
+          sg.dust = SongStars3D.mesh(data, 'stardust');
+          sg.dust.material.uniforms.uSize.value = 2;
+          if (coarse) sg.dust.geometry.setDrawRange(0, 1800);    // на телефоне частиц поменьше
+          scene.add(sg.dust);
+        }).catch(() => { /* картинка не загрузилась — звезды просто нет */ });
+      });
+      return {
+        renderer, scene, camera,
+        resize() {
+          renderer.setPixelRatio(DPR);
+          renderer.setSize(W, H, false);
+          Object.assign(camera, { left: -W / 2, right: W / 2, top: H / 2, bottom: -H / 2 });
+          camera.updateProjectionMatrix();
+        },
+      };
+    } catch (e) { return null; }
+  })();
+
   const songPos = (sg) => {
     const t = now() * 0.05 + sg.drift;
     return { x: sg.home.x + Math.sin(t) * 0.05, y: sg.home.y + Math.cos(t * 0.8) * 0.035 };
@@ -663,6 +698,7 @@
     canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     M = Math.min(W, H);
+    if (gl) gl.resize();
   }
 
   function label(text, x, y, size = 12, alpha = 0.8, color = CREAM) {
@@ -733,12 +769,33 @@
       sg.spin += dt * sg.speed * (1 - sg.face);
       const turn = Math.atan2(Math.sin(sg.spin), Math.cos(sg.spin));
       const ang = lerp(turn, 0, sg.face);
-      const im = Math.cos(ang) >= 0 ? sg.img : backOf(sg);
-      if (!im || !sg.img.complete || !sg.img.naturalWidth) return;
       const [x, y0] = sp[i];
       const y = y0 + Math.sin(t * 0.6 + sg.bob) * 4;
-      if (x < -200 || x > W + 200 || y0 < -200 || y0 > H + 200) return;      // за краем экрана
       const size = sg.size * M * Math.min(cam.z, 2.5) * (1 + sg.face * 0.3);
+      if (gl && sg.dust) {
+        // звёздная пыль: вертится в пространстве, иногда рассыпается; при наведении собирается и смотрит на вас
+        const off = x < -200 || x > W + 200 || y0 < -200 || y0 > H + 200;
+        sg.dust.visible = !off;
+        if (off) return;
+        const u = sg.dust.material.uniforms;
+        u.uTime.value = t + sg.drift;
+        u.uScatter.value = Math.pow(Math.max(0, Math.sin(t * 0.32 + sg.drift)), 6) * 0.8 * (1 - sg.face);
+        u.uSize.value = 2 * Math.min(Math.max(cam.z, 0.8), 1.8);
+        u.uAlpha.value = 0.85 + sg.face * 0.15;
+        sg.dust.position.set(x - W / 2, H / 2 - y, 0);
+        sg.dust.scale.setScalar(size * 0.55);
+        sg.dust.rotation.set(Math.sin(t * 0.4 + sg.bob) * 0.25 * (1 - sg.face), ang, sg.tilt * (1 - sg.face));
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.8;
+        ctx.drawImage(sprite(sg.accent), x - 8, y - size * 0.55 - 16, 16, 16);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+        if (hv) label('coming soon', x, y + size * 0.55 + 18, 10, 0.6);
+        return;
+      }
+      const im = Math.cos(ang) >= 0 ? sg.img : backOf(sg);
+      if (!im || !sg.img.complete || !sg.img.naturalWidth) return;
+      if (x < -200 || x > W + 200 || y0 < -200 || y0 > H + 200) return;      // за краем экрана
       const k = size / Math.max(sg.img.naturalWidth, sg.img.naturalHeight);
       const w = sg.img.naturalWidth * k, h = sg.img.naturalHeight * k;
       const sx = Math.abs(Math.cos(ang));
@@ -758,7 +815,7 @@
       ctx.drawImage(sprite(sg.accent), x - 8, y - h / 2 - 14, 16, 16);
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
-      if (hv) label('soon: its own app', x, y + h / 2 + 16, 10, 0.6);
+      if (hv) label('coming soon', x, y + h / 2 + 16, 10, 0.6);
     });
 
     // ---- орбита: весь путь пунктиром, пройденные дуги горят ----
@@ -830,7 +887,7 @@
       label('you', x, y - 14 * Math.min(zf, 2), 10, 0.75);
     }
     label('shared planet', ox, oy + R * 1.08 + 22, 12, 0.75);
-    label(listening ? 'listening · everyone together' : `${people.length} people · click to listen`, ox, oy + R * 1.08 + 40, 10, 0.45);
+    label(listening ? 'listening · everyone together' : `${people.length} people · ${TAP} to listen`, ox, oy + R * 1.08 + 40, 10, 0.45);
 
     // ---- станции на орбите ----
     const next = blend.W ? nextLesson() : -1;
@@ -866,7 +923,7 @@
       // подпись — снаружи орбиты
       const lx = x + Math.cos(l.a) * 46 * zf, ly = y + Math.sin(l.a) * 30 * zf + (Math.sin(l.a) < -0.5 ? -6 : 4);
       label(l.id, lx, ly, 12, dim ? 0.45 : 0.9);
-      label(done ? 'heard' : l.what, lx, ly + 15, 10, dim ? 0.3 : 0.6, done && blend.W ? blend.color : CREAM);
+      if (!done) label(l.what, lx, ly + 15, 10, dim ? 0.3 : 0.6);      // пройденная станция просто горит цветом смеси
     });
 
     // ---- планета эмоций ----
@@ -956,6 +1013,36 @@
     else if (hp) label('fly in · how are you?', px, py + pr * 1.45 + 18, 10, 0.7);
     if (hp && orbitClosed() && state.blend && !state.wave) label('hear what is around you', px, py - pr * 1.9, 10, 0.8);
 
+    // ---- звёздный импульс: комета ведёт к следующему шагу пути ----
+    if (!flight && !listening && !inside) {
+      const n = nextLesson();
+      let path = null;                                         // функция u → точка мира
+      if (blend.W && n >= 0) {
+        const a0 = planetA, a1 = LESSONS[n].a + (LESSONS[n].a < planetA ? Math.PI * 2 : 0);
+        if (a1 - a0 > 0.05) path = (u) => orbitPos(a0 + (a1 - a0) * u);
+      } else if (state.wave && !state.sent && orbitClosed()) {
+        const from = personalPos(), to = SHARED;
+        const ctrl = { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - 0.15 };
+        path = (u) => ({ x: (1 - u) * (1 - u) * from.x + 2 * (1 - u) * u * ctrl.x + u * u * to.x, y: (1 - u) * (1 - u) * from.y + 2 * (1 - u) * u * ctrl.y + u * u * to.y });
+      }
+      if (path) {
+        const u = (t * 0.38) % 1.25;                             // пролёт и короткая пауза
+        if (u <= 1) {
+          const col = blend.W ? blend.color : CREAM;
+          ctx.globalCompositeOperation = 'lighter';
+          for (let k = 9; k >= 0; k--) {                         // хвост
+            const uu = Math.max(0, easeInOut(u) - k * 0.018);
+            const [x, y] = S(path(uu));
+            const g = (k ? 10 - k * 0.8 : 20) * Math.min(zf, 2);
+            ctx.globalAlpha = (k ? 0.5 * (1 - k / 10) : 1) * Math.sin(Math.PI * Math.min(1, u * 1.1));
+            ctx.drawImage(sprite(k ? col : '#fff3dc'), x - g / 2, y - g / 2, g, g);
+          }
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 1;
+        }
+      }
+    }
+
     // ---- точка в полёте ----
     if (flight) {
       const u = clamp01((t - flight.start) / flight.dur);
@@ -976,6 +1063,7 @@
       if (u >= 1) { const f = flight; flight = null; land(f); }
     }
 
+    if (gl) gl.renderer.render(gl.scene, gl.camera);
     requestAnimationFrame(draw);
   }
 
@@ -1091,22 +1179,22 @@
   function updateUi() {
     const passed = passedCount();
     const b = blendNow();
-    hud.passed.textContent = `${passed} / ${LESSONS.length}`;
+    if (hud.passed) hud.passed.textContent = `${passed} / ${LESSONS.length}`;
     hud.blend.textContent = b.name || '—';
-    hud.rhythm.textContent = state.rhythm ? `${state.rhythm.steps.filter(Boolean).length} beats drawn` : '—';
+    if (hud.rhythm) hud.rhythm.textContent = state.rhythm ? `${state.rhythm.steps.filter(Boolean).length} beats drawn` : '—';
     hud.seeds.textContent = `${PEOPLE}${state.sent ? ' + you' : ''}`;
     const canSend = orbitClosed() && !!state.blend && !!state.wave && !state.sent && !flight;
     document.body.classList.toggle('can-send', canSend && !inside);
     document.body.classList.toggle('show-outside', outsideOpen && !state.wave);
     const n = nextLesson();
     hint.textContent = listening
-      ? 'everyone sounds together · click the shared planet again for silence'
+      ? `everyone sounds together · ${TAP} the shared planet again for silence`
       : flight ? 'your point is flying to the shared planet'
       : !state.blend ? 'start with your planet of emotions: how are you right now?'
       : n >= 0 ? `fly to the ${LESSONS[n].id} station: hear ${LESSONS[n].what}`
-      : !state.wave ? (outsideOpen ? 'outside your planet: what does your place sound like?' : 'the orbit is closed · now click your planet and hear what is around you')
+      : !state.wave ? (outsideOpen ? 'outside your planet: what does your place sound like?' : `the orbit is closed · now ${TAP} your planet and hear what is around you`)
       : !state.sent ? 'your planet is complete: inside — your feelings, outside — your place'
-      : 'click the shared planet to hear everyone together';
+      : `${TAP} the shared planet to hear everyone together`;
   }
 
   if (matchMedia('(pointer: coarse)').matches) $('[data-tip]').textContent = 'drag the sky to explore · pinch to zoom';

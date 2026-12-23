@@ -27,13 +27,19 @@
   const MAX_W = 5;
 
   // внутри карты (map.html) звезда открывается во фрейме: ?embed=1&star=rhythm
-  const params = new URLSearchParams(location.search);
+  const query = new URLSearchParams(location.search);
+  // страница-пример может задать параметры сама (у ссылки на пример нет ?…)
+  const DEMO = window.BIOPHILIA_DEMO || {};
+  const params = { get: (k) => query.get(k) ?? (k in DEMO ? String(DEMO[k]) : null) };
   const EMBED = params.get('embed') === '1';
   // mode=feel — это не урок, а сама планета эмоций: здесь человек вводит, как он сейчас
   const FEEL = EMBED && params.get('mode') === 'feel';
   // w=… — смесь, которую человек уже налил в свою планету (6 чисел, по состояниям)
   const PRESET = (params.get('w') || '').split(',').filter(Boolean).map(Number);
-  const LISTEN_S = 12;           // столько секунд нужно послушать станцию, чтобы урок считался пройденным
+  const LISTEN_S = 12;
+  // рисование без режимов (пример, пока не в сайте): касание облака — капля и цвет кисти, провести по пустому месту — рисунок
+  const FREEDRAW = params.get('freedraw') === '1';
+  if (FREEDRAW) document.body.classList.add('is-freedraw');           // столько секунд нужно послушать станцию, чтобы урок считался пройденным
   if (EMBED) {
     document.body.classList.add('is-embed');
     if (FEEL) document.body.classList.add('is-feel');
@@ -79,10 +85,23 @@
     rhythm:  { line: 'teaches you to hear repetition and the break', step: 0.24, voice: 'pluck', density: 1.0, accentEvery: 4 },
     timbre:  { line: 'teaches you to hear what a sound is made of',  step: 0.9,  voice: 'pad',   density: 0.8 },
     silence: { line: 'teaches you to hear the pause between sounds', step: 1.3,  voice: 'bell',  density: 0.45 },
-    feel:    { line: 'how are you right now? pour states into your planet', step: 0.9, voice: 'bell', density: 0.6 },
+    feel:    { line: 'how are you right now? tap what you feel — the more, the stronger', step: 0.9, voice: 'bell', density: 0.6 },
   };
 
   // на станции орбиты: что именно слушать в своей смеси
+  // как каждое чувство движется — для станции rhythm
+  const MOVES = {
+    calm: 'moves slowly and evenly', wonder: 'leaps up in bright bursts', anxiety: 'hurries and stumbles',
+    tenderness: 'sways softly', melancholy: 'drags and sinks', joy: 'bounces',
+    anger: 'strikes hard and fast', fear: 'trembles and holds its breath', hope: 'climbs step by step', gratitude: 'breathes in and out',
+  };
+  function stationLine() {
+    if (!mix || mix.W === 0) return 'pour a feeling into the star to hear it here';
+    const top = STATES[mix.ws.indexOf(Math.max(...mix.ws))].id, name = mix.name === 'a chord' ? 'chord' : mix.name;
+    if (star === 'rhythm') return `your ${name}: ${top} ${MOVES[top]} · slide from steady to broken and hear the pulse change`;
+    if (star === 'timbre') return `your ${name} in wood, glass, metal or breath · the rings show what the sound is made of`;
+    return `your ${name} with room to breathe · tap the notes on the ring to carve out silence`;
+  }
   const LISTEN_FOR = {
     rhythm:  'the clock of your blend: every hit lights up · slide from steady to broken — that is what anxiety does to a pulse',
     timbre:  'the same notes, different matter: switch wood, glass, metal, breath — and see which overtones light up',
@@ -153,7 +172,11 @@
     const top = order[0];
     let name, extra = '';
     if (order.length === 1 || top.share >= 0.75) name = STATES[top.k].id;
-    else {
+    else if (order[2] && order[2].share >= 0.25) {
+      // три чувства примерно поровну — это уже не пара, а аккорд
+      name = 'a chord';
+      extra = `of ${STATES[top.k].id}, ${STATES[order[1].k].id} and ${STATES[order[2].k].id}`;
+    } else {
       const key = [STATES[top.k].id, STATES[order[1].k].id].sort().join('+');
       name = BLENDS[key];
       if (order[2] && order[2].share >= 0.15) extra = `with a little ${STATES[order[2].k].id}`;
@@ -491,6 +514,7 @@
     }
     document.body.classList.toggle('is-mixed', mix.W > 0);
     blendName.textContent = mix.name || '—';
+    if (EMBED && !FEEL && STARS[star] && star !== 'feel') starLine.textContent = stationLine();
     blendExtra.textContent = mix.extra;
     blendLine.textContent = mix.parts.join(' · ');
     clusters.forEach((c) => {
@@ -530,14 +554,20 @@
     } else if (EMBED && passed) {
       hint.textContent = 'you heard it · the planet moves on — back to the sky (esc)';
       hint.classList.remove('is-hidden');
-    } else if (FEEL && mix.W > 0) {
-      hint.textContent = 'your planet has its blend · back to the sky (esc), then fly to the first station';
+    } else if (FEEL && mix.W > 0 && strokes.length) {
+      hint.textContent = 'press done ✓ when it feels right';
       hint.classList.remove('is-hidden');
-    } else if (FEEL) {
-      hint.innerHTML = 'how are you right now<span>?</span> pour states into your planet';
+    } else if (FEEL && mix.W > 0 && FREEDRAW) {
+      hint.textContent = `now drag anywhere to draw how it moves · brush: ${STATES[brush].id}`;
+      hint.classList.remove('is-hidden');
+    } else if (FEEL && mix.W > 0 && mode !== 'paint') {
+      hint.textContent = 'now press paint and draw how it moves';
+      hint.classList.remove('is-hidden');
+    } else if (FEEL && mode !== 'paint') {
+      hint.textContent = 'tap what you feel · the more, the stronger';
       hint.classList.remove('is-hidden');
     } else if (mode === 'paint') {
-      hint.textContent = `brush: ${STATES[brush].id} — draw around the ${FEEL ? 'planet' : 'star'}, the shape becomes the rhythm`;
+      hint.textContent = `drawing with ${STATES[brush].id} · your line becomes your rhythm`;
       hint.classList.toggle('is-hidden', strokes.length > 0);
     } else {
       hint.innerHTML = 'how are you right now<span>?</span> pour states into the star';
@@ -545,7 +575,13 @@
     }
   }
 
+  function callPaint() {
+    const paintBtn = modeBtns.find((b) => b.dataset.mode === 'paint');
+    if (paintBtn) paintBtn.classList.toggle('is-calling', FEEL && mix.W > 0 && !strokes.length && mode !== 'paint');
+  }
+
   function updateHud() {
+    callPaint();
     const st = STARS[star];
     hud.star.textContent = FEEL ? 'your planet' : star;
     hud.blend.textContent = mix.name || 'none';
@@ -765,6 +801,31 @@
       });
     });
 
+    // свободное рисование: призрачная линия показывает, что здесь можно рисовать
+    if (FREEDRAW && FEEL && mix.W > 0 && !strokes.length && !drawing) {
+      const g = (t * 0.3) % 1.3, col = STATES[brush].color, n = 70;
+      const end = Math.min(1, g) * n;
+      ctx.lineCap = 'round'; ctx.lineWidth = 2;
+      ctx.setLineDash([3, 7]);
+      ctx.strokeStyle = col; ctx.globalAlpha = 0.45 * (g > 1 ? 1 - (g - 1) / 0.3 : 1);
+      ctx.beginPath();
+      let hx = cx, hy = cy;
+      for (let i = 0; i <= end; i++) {
+        const th = -Math.PI / 2 + (i / n) * Math.PI * 1.7, r = M * (0.16 + 0.05 * Math.sin(th * 5));
+        hx = cx + Math.cos(th) * r; hy = cy + Math.sin(th) * r * 0.9;
+        i ? ctx.lineTo(hx, hy) : ctx.moveTo(hx, hy);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (g <= 1) {                                    // «кончик пальца»
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.9;
+        ctx.drawImage(sprite(col), hx - 14, hy - 14, 28, 28);
+        ctx.globalCompositeOperation = 'source-over';
+      }
+      ctx.globalAlpha = 1;
+    }
+
     // нарисованные формы
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     const cur = phase >= 0 ? Math.floor(phase * STEPS) : -1;
@@ -903,7 +964,7 @@
   clusters.forEach((c) => {
     c.btn.addEventListener('click', () => {
       if (mode === 'paint') { brush = c.k; ensureAudio(); preview(c.k); applyMix(); }
-      else addDrop(c.k);
+      else { if (FREEDRAW) brush = c.k; addDrop(c.k); }
     });
     c.btn.addEventListener('mouseenter', () => { hovered = c.k; preview(c.k); });
     c.btn.addEventListener('mouseleave', () => { if (hovered === c.k) hovered = -1; });
@@ -921,7 +982,11 @@
   const toLocal = (e) => ({ x: (e.clientX - cx) / M, y: (e.clientY - cy) / M });
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (mode !== 'paint') return;
+    // свободное рисование: по пустому месту можно рисовать сразу, без переключателя
+    // (облако занимает только свою плашку — всё остальное небо можно рисовать)
+    const nearCloud = clusters.some((c) => Math.hypot(c.x - e.clientX, c.y - e.clientY) < 26);
+    if (FREEDRAW && mode !== 'paint' && !nearCloud && mix.W > 0) { /* рисуем */ }
+    else if (mode !== 'paint') return;
     ensureAudio();
     canvas.setPointerCapture(e.pointerId);
     drawing = { k: brush, pts: [toLocal(e)] };
@@ -936,7 +1001,7 @@
     const kk = clusterAt(e.clientX, e.clientY);
     if (kk !== hovered && kk >= 0) preview(kk);
     hovered = kk;
-    canvas.style.cursor = kk >= 0 ? 'pointer' : '';
+    canvas.style.cursor = kk >= 0 ? 'pointer' : FREEDRAW && mix.W > 0 ? 'crosshair' : '';
   });
   const endStroke = () => {
     if (!drawing) return;
