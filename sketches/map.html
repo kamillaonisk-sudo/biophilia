@@ -81,6 +81,15 @@
     }
     body.was-dragged .tip, body.is-inside .tip { opacity: 0; }
     body.is-dragging canvas { cursor: grabbing !important; }
+    /* следующий шаг пути: искра цвета смеси перед подсказкой */
+    .hint.is-step { color: var(--cream); opacity: 1; }
+    .hint.is-step::before {
+      content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 12px; border-radius: 50%;
+      background: var(--c); box-shadow: 0 0 12px 3px var(--c); vertical-align: 1px;
+      animation: spark 2.6s ease-in-out infinite;
+    }
+    @keyframes spark { 0%, 100% { opacity: .45; transform: scale(.8); } 40% { opacity: 1; transform: scale(1.25); } }
+    @media (prefers-reduced-motion: reduce) { .hint.is-step::before { animation: none; } }
     .reset {
       position: fixed; right: 20px; bottom: 20px;
       font: 300 10px/1 'IBM Plex Mono', monospace; letter-spacing: .1em; color: var(--muted);

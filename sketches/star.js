@@ -554,11 +554,17 @@
     } else if (EMBED && passed) {
       hint.textContent = 'you heard it · the planet moves on — back to the sky (esc)';
       hint.classList.remove('is-hidden');
+    } else if (FEEL && FREEDRAW && mix.W > 0) {
+      // кисть — цветной кружок с именем чувства: видно, чем сейчас рисуешь
+      const chip = `<i class="brush" style="--c:${STATES[brush].color}"></i>${STATES[brush].id}`;
+      hint.innerHTML = !strokes.length
+        ? `now drag anywhere to draw how it moves · ${chip}`
+        : strokes.length < 3
+          ? `lovely · add more lines — or tap another feeling to draw in its colour · ${chip}`
+          : `press done ✓ when it feels right · or keep drawing · ${chip}`;
+      hint.classList.remove('is-hidden');
     } else if (FEEL && mix.W > 0 && strokes.length) {
       hint.textContent = 'press done ✓ when it feels right';
-      hint.classList.remove('is-hidden');
-    } else if (FEEL && mix.W > 0 && FREEDRAW) {
-      hint.textContent = `now drag anywhere to draw how it moves · brush: ${STATES[brush].id}`;
       hint.classList.remove('is-hidden');
     } else if (FEEL && mix.W > 0 && mode !== 'paint') {
       hint.textContent = 'now press paint and draw how it moves';
@@ -801,23 +807,33 @@
       });
     });
 
+    // свободное рисование: у курсора кольцо цвета кисти
+    if (FREEDRAW && FEEL && mix.W > 0 && !drawing && aim && t - aim.t < 2.5 && !aim.cloud) {
+      ctx.strokeStyle = STATES[brush].color; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.85;
+      ctx.beginPath(); ctx.arc(aim.x, aim.y, 9, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
     // свободное рисование: призрачная линия показывает, что здесь можно рисовать
-    if (FREEDRAW && FEEL && mix.W > 0 && !strokes.length && !drawing) {
-      const g = (t * 0.3) % 1.3, col = STATES[brush].color, n = 70;
+    if (FREEDRAW && FEEL && mix.W > 0 && strokes.length < 3 && !drawing) {
+      const again = strokes.length > 0;
+      const g = again ? ((t * 0.3) % 2.6) : (t * 0.3) % 1.3, col = STATES[brush].color, n = 70;
+      const turn = strokes.length * 2.1, ghostAlpha = again ? 0.28 : 0.45;
       const end = Math.min(1, g) * n;
       ctx.lineCap = 'round'; ctx.lineWidth = 2;
       ctx.setLineDash([3, 7]);
-      ctx.strokeStyle = col; ctx.globalAlpha = 0.45 * (g > 1 ? 1 - (g - 1) / 0.3 : 1);
+      ctx.strokeStyle = col; ctx.globalAlpha = g > 1.3 ? 0 : ghostAlpha * (g > 1 ? 1 - (g - 1) / 0.3 : 1);
       ctx.beginPath();
       let hx = cx, hy = cy;
       for (let i = 0; i <= end; i++) {
-        const th = -Math.PI / 2 + (i / n) * Math.PI * 1.7, r = M * (0.16 + 0.05 * Math.sin(th * 5));
+        const th = -Math.PI / 2 + turn + (i / n) * Math.PI * (again ? 0.9 : 1.7), r = M * ((again ? 0.24 : 0.16) + 0.05 * Math.sin(th * 5));
         hx = cx + Math.cos(th) * r; hy = cy + Math.sin(th) * r * 0.9;
         i ? ctx.lineTo(hx, hy) : ctx.moveTo(hx, hy);
       }
       ctx.stroke();
       ctx.setLineDash([]);
       if (g <= 1) {                                    // «кончик пальца»
+        ctx.globalAlpha = again ? 0.6 : 0.9;
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = 0.9;
         ctx.drawImage(sprite(col), hx - 14, hy - 14, 28, 28);
@@ -1001,11 +1017,13 @@
     const kk = clusterAt(e.clientX, e.clientY);
     if (kk !== hovered && kk >= 0) preview(kk);
     hovered = kk;
-    canvas.style.cursor = kk >= 0 ? 'pointer' : FREEDRAW && mix.W > 0 ? 'crosshair' : '';
+    canvas.style.cursor = kk >= 0 ? 'pointer' : FREEDRAW && mix.W > 0 ? 'none' : '';
+    if (FREEDRAW && e.pointerType === 'mouse') aim = { x: e.clientX, y: e.clientY, t: performance.now() / 1000, cloud: kk >= 0 };
   });
+  let aim = null;                                        // где курсор (для кольца кисти)
   const endStroke = () => {
     if (!drawing) return;
-    if (drawing.pts.length > 2) strokes.push(drawing);
+    if (drawing.pts.length > 2) { strokes.push(drawing); if (FREEDRAW) preview(drawing.k); }   // линия отзывается звуком
     drawing = null;
     rebuildPattern();
     applyMix();

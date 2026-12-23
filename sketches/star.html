@@ -118,6 +118,7 @@
     /* внутри неба: без технической панели, без повтора заголовка и старой легенды */
     body.is-embed .hud, body.is-embed .tag, body.is-embed .legend { display: none; }
     /* пример свободного рисования: переключатель mix / paint не нужен */
+    .hint .brush { display: inline-block; width: 9px; height: 9px; margin: 0 6px 0 2px; border-radius: 50%; background: var(--c); box-shadow: 0 0 10px 2px var(--c); vertical-align: 0; }
     body.is-freedraw [data-mode] { display: none; }
     /* кнопка paint зовёт к себе, пока в планете нет рисунка */
     .btn.is-calling { border-color: rgba(242, 239, 230, .9); animation: callPaint 1.6s ease-in-out infinite; }

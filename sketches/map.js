@@ -221,9 +221,19 @@
       // первые четыре выглядывают по краям первого экрана, остальные ждут, пока небо потаскают
       const inView = Math.abs(p.x) < vx && Math.abs(p.y) < vy;
       if ((spots.length < 4) !== inView) continue;
+      if (inView && p.y < -vy + 0.3 && p.x > vx - 0.6) continue;               // не под панелью в правом верхнем углу
+      if (tall && inView && p.y > vy - 0.32) continue;                          // телефон: не под подсказкой внизу
       if (spots.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < (tall ? 0.34 : 0.42))) continue;   // не слипаются
       spots.push(p);
     }
+    // если места на первом экране не хватило — остальные звёзды просто вне орбиты, где придётся
+    for (let tries = 0; spots.length < SONGS.length && tries < 20000; tries++) {
+      const p = { x: (rnd() * 2 - 1) * SKY.x, y: (rnd() * 2 - 1) * SKY.y };
+      if ((p.x / ox) ** 2 + ((p.y - 0.02) / oy) ** 2 < 1) continue;
+      if (spots.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.3)) continue;
+      spots.push(p);
+    }
+    while (spots.length < SONGS.length) spots.push({ x: SKY.x * (spots.length % 2 ? 1 : -1), y: SKY.y * 0.8 });
     return spots;
   })();
   const songs = SONGS.map((name, i) => {
@@ -232,7 +242,7 @@
     img.src = `songs/${name.replace(' ', '-')}.png`;
     return {
       name, img, back: null,
-      home: songSpots[i], drift: rnd() * 6, size: 0.11 + rnd() * 0.06,
+      home: songSpots[i], drift: rnd() * 6, size: [0.21, 0.1, 0.15, 0.08, 0.18, 0.12, 0.09, 0.16, 0.11, 0.13][i],
       accent: STATES[i % STATES.length].color,
       spin: rnd() * Math.PI * 2, speed: (0.25 + rnd() * 0.2) * (rnd() < 0.5 ? -1 : 1),
       tilt: (rnd() - 0.5) * 0.5, bob: rnd() * 6, face: 0,
@@ -261,12 +271,18 @@
       const scene = new THREE.Scene();
       const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -2000, 2000);
       camera.position.z = 1000;
+      scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+      const key = new THREE.DirectionalLight(0xfff3dc, 0.8); key.position.set(-0.4, 0.6, 1); scene.add(key);
       const coarse = matchMedia('(pointer: coarse)').matches;
       songs.forEach((sg) => {
         SongStars3D.load(sg.img.src).then((data) => {
           sg.dust = SongStars3D.mesh(data, 'stardust');
           sg.dust.material.uniforms.uSize.value = 2;
           if (coarse) sg.dust.geometry.setDrawRange(0, 1800);    // на телефоне частиц поменьше
+          // собранная звезда — настоящий коллаж с названием; рассыпаясь, он тает в пыль
+          sg.card = SongStars3D.mesh(data, 'paper');
+          [].concat(sg.card.material).forEach((m) => { m.transparent = true; });
+          scene.add(sg.card);
           scene.add(sg.dust);
         }).catch(() => { /* картинка не загрузилась — звезды просто нет */ });
       });
@@ -775,21 +791,32 @@
       if (gl && sg.dust) {
         // звёздная пыль: вертится в пространстве, иногда рассыпается; при наведении собирается и смотрит на вас
         const off = x < -200 || x > W + 200 || y0 < -200 || y0 > H + 200;
-        sg.dust.visible = !off;
+        sg.dust.visible = sg.card.visible = !off;
         if (off) return;
         const u = sg.dust.material.uniforms;
+        const scatter = Math.pow(Math.max(0, Math.sin(t * 0.32 + sg.drift)), 6) * 0.85 * (1 - sg.face);
         u.uTime.value = t + sg.drift;
-        u.uScatter.value = Math.pow(Math.max(0, Math.sin(t * 0.32 + sg.drift)), 6) * 0.8 * (1 - sg.face);
+        u.uScatter.value = scatter;
         u.uSize.value = 2 * Math.min(Math.max(cam.z, 0.8), 1.8);
-        u.uAlpha.value = 0.85 + sg.face * 0.15;
-        sg.dust.position.set(x - W / 2, H / 2 - y, 0);
-        sg.dust.scale.setScalar(size * 0.55);
-        sg.dust.rotation.set(Math.sin(t * 0.4 + sg.bob) * 0.25 * (1 - sg.face), ang, sg.tilt * (1 - sg.face));
+        const whole = clamp01(1 - scatter * 3);                  // насколько звезда собрана
+        u.uAlpha.value = 0.3 + 0.7 * (1 - whole);                // собрана — пыль лишь мерцает поверх коллажа
+        [].concat(sg.card.material).forEach((m) => { m.opacity = whole * 0.95; });
+        const rot = [Math.sin(t * 0.4 + sg.bob) * 0.25 * (1 - sg.face), ang, sg.tilt * (1 - sg.face)];
+        for (const o of [sg.card, sg.dust]) {
+          o.position.set(x - W / 2, H / 2 - y, 0);
+          o.scale.setScalar(size * 0.55);
+          o.rotation.set(...rot);
+        }
+        sg.card.position.z = -5;
+        // название песни — над звездой, с цветной бусиной
+        const top = y - size * 0.55 - 14;
+        ctx.font = '300 11px "IBM Plex Mono", monospace';
+        const tw = ctx.measureText(sg.name).width;
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = 0.8;
-        ctx.drawImage(sprite(sg.accent), x - 8, y - size * 0.55 - 16, 16, 16);
+        ctx.drawImage(sprite(sg.accent), x - tw / 2 - 16, top - 11, 12, 12);
         ctx.globalCompositeOperation = 'source-over';
-        ctx.globalAlpha = 1;
+        label(sg.name, x, top, 11, 0.55 + sg.face * 0.4);
         if (hv) label('coming soon', x, y + size * 0.55 + 18, 10, 0.6);
         return;
       }
@@ -1187,6 +1214,9 @@
     document.body.classList.toggle('can-send', canSend && !inside);
     document.body.classList.toggle('show-outside', outsideOpen && !state.wave);
     const n = nextLesson();
+    // подсказка следующего шага светится искрой цвета смеси — в такт звёздному импульсу
+    hint.classList.toggle('is-step', !listening && !flight && !inside);
+    hint.style.setProperty('--c', b.W ? b.color : '#f2efe6');
     hint.textContent = listening
       ? `everyone sounds together · ${TAP} the shared planet again for silence`
       : flight ? 'your point is flying to the shared planet'
