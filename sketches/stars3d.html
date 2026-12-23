@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>stars in 3d</title>
+  <meta name="claude:search" content="A comparison of three ways to give the song stars real 3D volume: a paper cut-out with thickness, a puffy inflated star and a faceted crystal. Four collage stars per row rotate in dark space with light and shadow; moving the pointer turns them.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Major+Mono+Display&family=IBM+Plex+Mono:wght@300;400&display=swap" rel="stylesheet">
+  <style>
+    :root { --cream: #f2efe6; --muted: #b9b6ac; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%; overflow: hidden; color: var(--cream);
+      font-family: 'IBM Plex Mono', ui-monospace, monospace; font-weight: 300;
+      background: radial-gradient(ellipse 70% 60% at 50% 52%, #12141a 0%, #08090c 60%, #050607 100%);
+    }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    .head { position: fixed; left: clamp(16px, 4vw, 64px); top: clamp(14px, 4vh, 40px); pointer-events: none; z-index: 2; }
+    .head h1 { font-family: 'Major Mono Display', monospace; font-weight: 400; font-size: clamp(20px, 2.4vw, 32px); }
+    .head p { margin-top: 8px; font-size: 11px; letter-spacing: .08em; color: var(--muted); }
+    .row { position: fixed; left: clamp(16px, 4vw, 64px); z-index: 2; pointer-events: none; max-width: 230px; }
+    .row b { display: block; font-weight: 400; font-size: 13px; letter-spacing: .1em; }
+    .row span { display: block; margin-top: 6px; font-size: 11px; line-height: 1.6; letter-spacing: .04em; color: var(--muted); }
+    @media (max-width: 720px) { .row { max-width: 46vw; } .row span { font-size: 10px; } }
+  </style>
+</head>
+<body>
+  <header class="head">
+    <h1>stars in 3d</h1>
+    <p>три варианта объёма · двигайте мышью или пальцем — звёзды поворачиваются к вам</p>
+  </header>
+  <div class="row" data-row="paper"><b>a · paper</b><span>бумажная вырезка с настоящей толщиной: кромка ловит свет, коллаж остаётся плоским, как на слайде</span></div>
+  <div class="row" data-row="puffy"><b>b · puffy</b><span>надутая, как подушка: коллаж ложится на мягкий объём, блики скользят по нему</span></div>
+  <div class="row" data-row="crystal"><b>c · crystal</b><span>гранёная, как кристалл: каждый луч — пирамида, грани вспыхивают по очереди</span></div>
+  <canvas id="c"></canvas>
+
+  <script src="lib/three.min.js"></script>
+  <script src="stars3d.js"></script>
+  <script>
+    (async () => {
+      const SONGS = ['moon', 'thunderbolt', 'virus', 'cosmogony'];
+      const canvas = document.getElementById('c');
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+      const scene = new THREE.Scene();
+      const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+      cam.position.set(0, 0, 10);
+      scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+      const key = new THREE.DirectionalLight(0xfff3dc, 1.1); key.position.set(-3, 4, 6); scene.add(key);
+      const rim = new THREE.DirectionalLight(0x5ee0c8, 0.5); rim.position.set(4, -2, -3); scene.add(rim);
+      const pink = new THREE.PointLight(0xff7ac6, 0.6, 20); pink.position.set(4, 3, 3); scene.add(pink);
+
+      const data = await Promise.all(SONGS.map((s) => SongStars3D.load(`songs/${s}.png`)));
+      const stars = [];
+      SongStars3D.STYLES.forEach((style, row) => {
+        data.forEach((d, col) => {
+          const m = SongStars3D.mesh(d, style);
+          m.userData = { row, col, ph: Math.random() * 6, speed: 0.35 + Math.random() * 0.25 };
+          scene.add(m);
+          stars.push(m);
+        });
+      });
+
+      let mx = 0, my = 0;
+      addEventListener('pointermove', (e) => { mx = e.clientX / innerWidth - 0.5; my = e.clientY / innerHeight - 0.5; });
+
+      function layout() {
+        const W = innerWidth, H = innerHeight, narrow = W < 720;
+        renderer.setSize(W, H, false);
+        cam.aspect = W / H; cam.updateProjectionMatrix();
+        const vh = 2 * Math.tan((cam.fov * Math.PI) / 360) * cam.position.z, vw = vh * cam.aspect;
+        const cols = narrow ? 2 : 4, top = narrow ? 0.2 : 0.16;
+        const rowH = (vh * (1 - top - 0.04)) / 3;
+        const left = narrow ? 0 : vw * 0.2, colW = (vw - left - vw * 0.04) / cols;
+        const size = Math.min(colW, rowH) * 0.82;
+        stars.forEach((m) => {
+          const { row, col } = m.userData;
+          m.visible = col < cols;
+          m.position.set(-vw / 2 + left + colW * (col + 0.5), vh / 2 - vh * top - rowH * (row + 0.5), 0);
+          m.scale.setScalar(size / 2);   // звезда — 2 единицы по большей стороне
+        });
+        document.querySelectorAll('[data-row]').forEach((el, row) => {
+          const y = (top + (row + 0.5) * (1 - top - 0.04) / 3) * H;
+          el.style.top = narrow ? `${y - (H * (1 - top - 0.04)) / 6 + 6}px` : `${y - 30}px`;
+        });
+      }
+      addEventListener('resize', layout);
+      layout();
+
+      const clock = new THREE.Clock();
+      (function frame() {
+        const t = clock.getElapsedTime(), dt = Math.min(0.05, clock.getDelta());
+        stars.forEach((m) => {
+          const u = m.userData;
+          m.rotation.y = t * u.speed + u.ph + mx * 1.2;
+          m.rotation.x = Math.sin(t * 0.5 + u.ph) * 0.35 + my * 0.8;
+          m.rotation.z = Math.sin(t * 0.3 + u.ph) * 0.08;
+        });
+        renderer.render(scene, cam);
+        requestAnimationFrame(frame);
+      })();
+    })();
+  </script>
+</body>
+</html>
