@@ -54,7 +54,17 @@
     texture.needsUpdate = true;
     // точка (x, y) объёма → место на картинке
     const uv = (x, y) => [(cx + x * S) / w, 1 - (cy - y * S) / h];
-    return { pts, r: rs.map((d) => d / S), uv, texture, w, h };
+    // случайные непрозрачные точки картинки с их цветом — для звезды из частиц
+    const sample = (count) => {
+      const out = [];
+      for (let tries = 0; out.length < count && tries < count * 40; tries++) {
+        const x = Math.random() * w, y = Math.random() * h, i = ((y | 0) * w + (x | 0)) * 4;
+        if (a[i + 3] < 150) continue;
+        out.push({ x: (x - cx) / S, y: -(y - cy) / S, r: a[i] / 255, g: a[i + 1] / 255, b: a[i + 2] / 255 });
+      }
+      return out;
+    };
+    return { pts, r: rs.map((d) => d / S), uv, texture, w, h, sample };
   }
 
   function setUV(geo, data) {
@@ -72,7 +82,7 @@
     setUV(geo, data);
     const face = new THREE.MeshStandardMaterial({ map: data.texture, roughness: 0.75, metalness: 0.02 });
     const edge = new THREE.MeshStandardMaterial({ color: 0xf2efe6, roughness: 0.9 });
-    const back = new THREE.MeshStandardMaterial({ color: 0x8f897d, roughness: 1 });   // изнанка — чистая бумага, приглушённая
+    const back = new THREE.MeshStandardMaterial({ color: 0x2c2924, roughness: 1 });   // изнанка — чистая бумага, приглушённая
     // крышки (группа 0) делим на лицо и изнанку по тому, куда смотрит треугольник
     const caps = geo.groups[0], sides = geo.groups.slice(1), p = geo.attributes.position;
     const runs = [];
@@ -162,6 +172,106 @@
     return new THREE.MeshStandardMaterial({ map: data.texture, color: 0x2a2a33, ...opts });
   }
 
-  const BUILD = { paper, puffy, crystal };
+  // звезда в стеклянном шаре: бумажная вырезка парит внутри прозрачной сферы
+  function orb(data) {
+    const g = new THREE.Group();
+    const star = paper(data);
+    star.scale.setScalar(0.72);
+    g.add(star);
+    const glass = new THREE.Mesh(
+      new THREE.SphereGeometry(1.05, 48, 32),
+      new THREE.MeshPhysicalMaterial({ color: 0x9fd8d0, transparent: true, opacity: 0.07, roughness: 0.02, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, depthWrite: false }),
+    );
+    g.add(glass);
+    // край стекла: тонкий светлый ободок, как отблеск на шаре
+    const rimGlow = new THREE.Mesh(
+      new THREE.SphereGeometry(1.06, 48, 32),
+      new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending,
+        vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+        fragmentShader: 'varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(vN, vV)), 3.0); gl_FragColor = vec4(vec3(0.85, 0.97, 0.95) * f, f * 0.9); }',
+      }),
+    );
+    g.add(rimGlow);
+    const dust = new THREE.Points(
+      new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: 90 * 3 }, () => (Math.random() * 2 - 1) * 0.8), 3)),
+      new THREE.PointsMaterial({ color: 0xfff3dc, size: 0.025, transparent: true, opacity: 0.8 }),
+    );
+    g.add(dust);
+    g.userData.animate = (t) => { star.rotation.y = t * 0.6; star.rotation.x = Math.sin(t * 0.7) * 0.3; dust.rotation.y = -t * 0.15; };
+    g.userData.selfSpin = true;   // крутится звезда внутри, шар стоит
+    return g;
+  }
+
+  // звезда из осколков: коллаж разбит на треугольники, они то расходятся, то собираются
+  function shards(data) {
+    const A = 36, R = [0, 0.3, 0.55, 0.8, 1];
+    const step = Math.floor(N / A), grid = [];
+    for (const f of R) grid.push(Array.from({ length: A }, (_, i) => [data.pts[i * step][0] * f, data.pts[i * step][1] * f]));
+    const base = [], dirs = [];
+    for (let j = 0; j < R.length - 1; j++) for (let i = 0; i < A; i++) {
+      const a = grid[j][i], b = grid[j][(i + 1) % A], c = grid[j + 1][i], d = grid[j + 1][(i + 1) % A];
+      for (const tri of [[a, c, d], [a, d, b]]) {
+        if (j === 0 && tri === undefined) continue;
+        const mx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3, my = (tri[0][1] + tri[1][1] + tri[2][1]) / 3;
+        const len = Math.hypot(mx, my) || 1, dz = (Math.random() * 2 - 1) * 0.9;
+        tri.forEach(([x, y]) => { base.push(x, y, 0); dirs.push(mx / len, my / len, dz); });
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(base.slice(), 3));
+    setUV(geo, data);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: data.texture, roughness: 0.55, side: THREE.DoubleSide }));
+    const pos = geo.attributes.position, ph = Math.random() * 6;
+    mesh.userData.animate = (t) => {
+      const k = Math.pow(Math.max(0, Math.sin(t * 0.7 + ph)), 3) * 0.45;   // большую часть времени звезда цела
+      for (let i = 0; i < pos.count; i++) {
+        const tri = Math.floor(i / 3) * 3, wob = 0.6 + 0.4 * Math.sin(tri * 1.7);
+        pos.setXYZ(i, base[i * 3] + dirs[tri * 3] * k * wob, base[i * 3 + 1] + dirs[tri * 3 + 1] * k * wob, dirs[tri * 3 + 2] * k * wob);
+      }
+      pos.needsUpdate = true;
+    };
+    return mesh;
+  }
+
+  // звезда из светящихся частиц: каждая точка — пиксель коллажа своего цвета
+  function particles(data) {
+    const pts = data.sample(4200), pos = [], col = [], seed = [];
+    pts.forEach((p) => { pos.push(p.x, p.y, (Math.random() * 2 - 1) * 0.12); col.push(p.r, p.g, p.b); seed.push(Math.random() * 6); });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const mesh = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.028, vertexColors: true, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const p = geo.attributes.position;
+    mesh.userData.animate = (t) => {
+      for (let i = 0; i < p.count; i++) p.setZ(i, pos[i * 3 + 2] + Math.sin(t * 1.3 + seed[i]) * 0.06);   // частицы дышат
+      p.needsUpdate = true;
+    };
+    return mesh;
+  }
+
+  // ёлочная игрушка: вырезка висит на нити и качается, как маятник
+  function ornament(data) {
+    const g = new THREE.Group(), pivot = new THREE.Group();
+    g.add(pivot);
+    const star = paper(data);
+    star.position.y = -0.35;
+    star.scale.setScalar(0.8);
+    pivot.add(star);
+    const thread = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.75, 6), new THREE.MeshBasicMaterial({ color: 0xf2efe6 }));
+    thread.position.y = 0.8;
+    pivot.add(thread);
+    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 12), new THREE.MeshStandardMaterial({ color: 0xffe14d, emissive: 0x664400, roughness: 0.3 }));
+    bead.position.y = 0.42;
+    pivot.add(bead);
+    pivot.position.y = 0.4;                // точка подвеса сверху
+    const ph = Math.random() * 6;
+    g.userData.animate = (t) => { pivot.rotation.z = Math.sin(t * 1.1 + ph) * 0.22; star.rotation.y = t * 0.5 + ph; };
+    g.userData.selfSpin = true;
+    return g;
+  }
+
+  const BUILD = { paper, puffy, crystal, orb, shards, particles, ornament };
   window.SongStars3D = { load, mesh: (data, style) => BUILD[style](data), STYLES: Object.keys(BUILD) };
 })();
